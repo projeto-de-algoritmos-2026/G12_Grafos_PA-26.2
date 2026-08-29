@@ -2,7 +2,9 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import cytoscape from 'cytoscape'
 import type { ElementDefinition } from 'cytoscape'
-import { PREVIEW_NODE_LIMIT, useGraphPreview } from '~/composables/useGraphPreview'
+import { edgeId, PREVIEW_NODE_LIMIT, useGraphPreview } from '~/composables/useGraphPreview'
+import { useGraph } from '~/composables/useGraph'
+import { useActorSelection } from '~/composables/useActorSelection'
 
 const NODE_SIZE = 20
 const NODE_SPACING = 520
@@ -17,10 +19,14 @@ const RING_ANGLE_SAMPLES = 24
 const RING_ROTATION_STEP = Math.PI * (3 - Math.sqrt(5))
 const VISIBLE_NODE_TARGET = 48
 const RENDERED_ELEMENT_LIMIT = 2500
+const ENDPOINT_NODE_SIZE = NODE_SIZE * 2.2
+const ENDPOINT_CLASSES = 'endpoint-source endpoint-target'
 
 const containerRef = ref<HTMLElement | null>(null)
 const ready = ref(false)
 const { previewElements, previewVersion, expandFrom } = useGraphPreview()
+const { nodes: actorNodes, adjacency } = useGraph()
+const { source, target, selectedIds } = useActorSelection()
 
 let cy: cytoscape.Core | null = null
 let layout: cytoscape.Layouts | null = null
@@ -145,9 +151,12 @@ function enforceRenderedLimit() {
   const centerX = (extent.x1 + extent.x2) / 2
   const centerY = (extent.y1 + extent.y2) / 2
 
+  const protectedIds = new Set(selectedIds.value)
+
   const candidates = cy
     .nodes()
     .filter((node) => {
+      if (protectedIds.has(node.id())) return false
       const { x, y } = node.position()
       return x < extent.x1 || x > extent.x2 || y < extent.y1 || y > extent.y2
     })
@@ -176,8 +185,89 @@ function enforceRenderedLimit() {
 
   cy.remove(cy.collection(doomed))
 
-  const orphans = cy.nodes().filter((node) => node.degree(false) === 0)
+  const orphans = cy
+    .nodes()
+    .filter((node) => node.degree(false) === 0 && !protectedIds.has(node.id()))
   if (orphans.nonempty()) cy.remove(orphans)
+}
+
+function freeSpotInViewport(): { x: number; y: number } {
+  const extent = cy!.extent()
+  const centerX = (extent.x1 + extent.x2) / 2
+  const centerY = (extent.y1 + extent.y2) / 2
+
+  const occupied = nodesInExtent(extent).map((node) => node.position())
+  if (occupied.length === 0) return { x: centerX, y: centerY }
+
+  const radius = Math.min(extent.x2 - extent.x1, extent.y2 - extent.y1) / 4
+  let best = { x: centerX, y: centerY }
+  let bestClearance = -1
+
+  for (let sample = 0; sample < RING_ANGLE_SAMPLES; sample++) {
+    const angle = ringRotation + (2 * Math.PI * sample) / RING_ANGLE_SAMPLES
+    const candidate = {
+      x: centerX + radius * Math.cos(angle),
+      y: centerY + radius * Math.sin(angle)
+    }
+
+    let clearance = Infinity
+    for (const p of occupied) {
+      const distance = Math.hypot(p.x - candidate.x, p.y - candidate.y)
+      if (distance < clearance) clearance = distance
+    }
+
+    if (clearance > bestClearance) {
+      bestClearance = clearance
+      best = candidate
+    }
+  }
+
+  return best
+}
+
+function ensureNodeRendered(id: string): cytoscape.NodeSingular | null {
+  if (!cy) return null
+
+  const existing = cy.getElementById(id)
+  if (existing.nonempty()) return existing as cytoscape.NodeSingular
+
+  const elements: ElementDefinition[] = [
+    {
+      data: { id, label: actorNodes.value.get(id)?.name ?? id },
+      position: freeSpotInViewport()
+    }
+  ]
+
+  const neighbors = adjacency.value.get(id)
+  if (neighbors) {
+    for (const neighborId of neighbors.keys()) {
+      if (cy.getElementById(neighborId).empty()) continue
+      const edge = edgeId(id, neighborId)
+      if (cy.getElementById(edge).nonempty()) continue
+      elements.push({ data: { id: edge, source: id, target: neighborId } })
+    }
+  }
+
+  cy.add(elements)
+  ringRotation += RING_ROTATION_STEP
+
+  return cy.getElementById(id) as cytoscape.NodeSingular
+}
+
+function syncEndpoints() {
+  if (!cy) return
+
+  cy.nodes().removeClass(ENDPOINT_CLASSES)
+
+  const endpoints: [string | undefined, string][] = [
+    [source.value?.id, 'endpoint-source'],
+    [target.value?.id, 'endpoint-target']
+  ]
+
+  for (const [id, className] of endpoints) {
+    if (!id) continue
+    ensureNodeRendered(id)?.addClass(className)
+  }
 }
 
 function bindLabelTriggers(instance: cytoscape.Core) {
@@ -241,6 +331,7 @@ function renderPreview() {
 
     cy.zoom(INITIAL_ZOOM)
     cy.center()
+    syncEndpoints()
     ready.value = true
 
     lastPan = { ...cy.pan() }
@@ -254,6 +345,10 @@ function renderPreview() {
 watch(previewVersion, () => {
   if (!expandedSinceRender) return
   renderPreview()
+})
+
+watch(selectedIds, () => {
+  syncEndpoints()
 })
 
 onMounted(() => {
@@ -282,6 +377,37 @@ onMounted(() => {
           'text-margin-x': 8,
           'text-outline-color': '#0f172a',
           'text-outline-width': 3
+        }
+      },
+      {
+        selector: 'node.endpoint-source, node.endpoint-target',
+        style: {
+          width: ENDPOINT_NODE_SIZE,
+          height: ENDPOINT_NODE_SIZE,
+          'border-width': 4,
+          'border-color': '#0f172a',
+          label: 'data(label)',
+          color: '#f8fafc',
+          'font-size': LABEL_FONT_SIZE,
+          'font-weight': 'bold',
+          'text-valign': 'center',
+          'text-halign': 'right',
+          'text-margin-x': 10,
+          'text-outline-color': '#0f172a',
+          'text-outline-width': 4,
+          'z-index': 10
+        }
+      },
+      {
+        selector: 'node.endpoint-source',
+        style: {
+          'background-color': '#22c55e'
+        }
+      },
+      {
+        selector: 'node.endpoint-target',
+        style: {
+          'background-color': '#f97316'
         }
       },
       {
