@@ -1,6 +1,8 @@
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-gray-950 text-gray-100">
-    <NuxtRouteAnnouncer />
-    <h1 class="text-2xl font-semibold">IMDb Graph Explorer</h1>
-  </div>
+  <NuxtRouteAnnouncer />
+  <GraphLoadingState>
+    <div class="h-screen bg-gray-950 text-gray-100">
+      <GraphCanvas />
+    </div>
+  </GraphLoadingState>
 </template>
