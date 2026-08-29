@@ -18,3 +18,10 @@ export type GraphDataset = {
   actors: ActorNode[]
   coActing: [string, string, MovieRef[]][]
 }
+
+export type ActorRole = 'source' | 'target'
+
+export type ActorSearchResult = {
+  results: ActorNode[]
+  hasMore: boolean
+}

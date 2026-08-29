@@ -1,8 +1,9 @@
 <template>
   <NuxtRouteAnnouncer />
   <GraphLoadingState>
-    <div class="h-screen bg-gray-950 text-gray-100">
+    <div class="relative h-screen bg-gray-950 text-gray-100">
       <GraphCanvas />
+      <ActorSearchPanel />
     </div>
   </GraphLoadingState>
 </template>
