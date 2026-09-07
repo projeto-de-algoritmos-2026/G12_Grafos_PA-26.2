@@ -25,3 +25,27 @@ export type ActorSearchResult = {
   results: ActorNode[]
   hasMore: boolean
 }
+
+export type DijkstraState = {
+  dist: Uint32Array
+  prev: Uint32Array
+  stamp: Uint32Array
+  epoch: number
+}
+
+export type CsrGraph = {
+  ids: string[]
+  index: Map<string, number>
+  offset: Uint32Array
+  neighbor: Uint32Array
+  weight: Uint8Array
+  state: DijkstraState
+}
+
+export type ShortestPath = {
+  actors: ActorNode[]
+  hops: number
+  cost: number
+}
+
+export type PathStatus = 'idle' | 'calculating' | 'found' | 'not-found'

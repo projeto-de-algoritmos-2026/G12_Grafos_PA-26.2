@@ -5,6 +5,7 @@ import type { ElementDefinition } from 'cytoscape'
 import { edgeId, PREVIEW_NODE_LIMIT, useGraphPreview } from '~/composables/useGraphPreview'
 import { useGraph } from '~/composables/useGraph'
 import { useActorSelection } from '~/composables/useActorSelection'
+import { useShortestPath } from '~/composables/useShortestPath'
 
 const NODE_SIZE = 20
 const NODE_SPACING = 520
@@ -21,12 +22,15 @@ const VISIBLE_NODE_TARGET = 48
 const RENDERED_ELEMENT_LIMIT = 2500
 const ENDPOINT_NODE_SIZE = NODE_SIZE * 2.2
 const ENDPOINT_CLASSES = 'endpoint-source endpoint-target'
+const PATH_CLASSES = 'path-node path-edge'
+const PATH_NODE_SIZE = NODE_SIZE * 1.6
 
 const containerRef = ref<HTMLElement | null>(null)
 const ready = ref(false)
 const { previewElements, previewVersion, expandFrom } = useGraphPreview()
 const { nodes: actorNodes, adjacency } = useGraph()
 const { source, target, selectedIds } = useActorSelection()
+const { path } = useShortestPath()
 
 let cy: cytoscape.Core | null = null
 let layout: cytoscape.Layouts | null = null
@@ -152,6 +156,7 @@ function enforceRenderedLimit() {
   const centerY = (extent.y1 + extent.y2) / 2
 
   const protectedIds = new Set(selectedIds.value)
+  for (const actor of path.value?.actors ?? []) protectedIds.add(actor.id)
 
   const candidates = cy
     .nodes()
@@ -270,6 +275,33 @@ function syncEndpoints() {
   }
 }
 
+function syncPathHighlight() {
+  if (!cy) return
+
+  cy.elements().removeClass(PATH_CLASSES)
+
+  const actors = path.value?.actors
+  if (!actors || actors.length === 0) return
+
+  for (const actor of actors) ensureNodeRendered(actor.id)
+
+  const missing: ElementDefinition[] = []
+  const pathEdgeIds: string[] = []
+
+  for (let step = 1; step < actors.length; step++) {
+    const from = actors[step - 1]!.id
+    const to = actors[step]!.id
+    const id = edgeId(from, to)
+    if (cy.getElementById(id).empty()) missing.push({ data: { id, source: from, target: to } })
+    pathEdgeIds.push(id)
+  }
+
+  if (missing.length > 0) cy.add(missing)
+
+  for (const actor of actors) cy.getElementById(actor.id).addClass('path-node')
+  for (const id of pathEdgeIds) cy.getElementById(id).addClass('path-edge')
+}
+
 function bindLabelTriggers(instance: cytoscape.Core) {
   const labelsForced = () => instance.zoom() >= ZOOM_LABEL_THRESHOLD
 
@@ -332,6 +364,7 @@ function renderPreview() {
     cy.zoom(INITIAL_ZOOM)
     cy.center()
     syncEndpoints()
+    syncPathHighlight()
     ready.value = true
 
     lastPan = { ...cy.pan() }
@@ -349,6 +382,10 @@ watch(previewVersion, () => {
 
 watch(selectedIds, () => {
   syncEndpoints()
+})
+
+watch(path, () => {
+  syncPathHighlight()
 })
 
 onMounted(() => {
@@ -377,6 +414,17 @@ onMounted(() => {
           'text-margin-x': 8,
           'text-outline-color': '#0f172a',
           'text-outline-width': 3
+        }
+      },
+      {
+        selector: 'node.path-node',
+        style: {
+          'background-color': '#a855f7',
+          width: PATH_NODE_SIZE,
+          height: PATH_NODE_SIZE,
+          'border-width': 3,
+          'border-color': '#0f172a',
+          'z-index': 5
         }
       },
       {
@@ -416,6 +464,15 @@ onMounted(() => {
           width: 1,
           'line-color': '#475569',
           'curve-style': 'haystack'
+        }
+      },
+      {
+        selector: 'edge.path-edge',
+        style: {
+          width: 6,
+          'line-color': '#a855f7',
+          'curve-style': 'bezier',
+          'z-index': 5
         }
       }
     ]
