@@ -42,6 +42,7 @@ onMounted(() => {
         <ShortestPathButton />
       </div>
       <ShortestPathResult />
+      <NoPathNotice />
     </div>
   </div>
 </template>

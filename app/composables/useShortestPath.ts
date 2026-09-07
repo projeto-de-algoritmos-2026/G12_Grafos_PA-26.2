@@ -6,10 +6,12 @@ import type { ActorNode, CsrGraph, MovieRef, PathStatus, ShortestPath } from '~/
 
 const status = ref<PathStatus>('idle')
 const path = shallowRef<ShortestPath | null>(null)
+const noPathNotice = ref(false)
 
 let csr: CsrGraph | null = null
 let indexedAdjacency: Map<string, Map<string, MovieRef[]>> | null = null
 let generation = 0
+let noPathTimer: ReturnType<typeof setTimeout> | null = null
 
 const { nodes, adjacency } = useGraph()
 const { source, target } = useActorSelection()
@@ -21,6 +23,23 @@ function ensureCsr(): void {
 
   csr = buildCsr(adjacency.value)
   indexedAdjacency = adjacency.value
+}
+
+function clearNoPathNotice(): void {
+  noPathNotice.value = false
+  if (noPathTimer !== null) {
+    clearTimeout(noPathTimer)
+    noPathTimer = null
+  }
+}
+
+function showNoPathNotice(): void {
+  clearNoPathNotice()
+  noPathNotice.value = true
+  noPathTimer = setTimeout(() => {
+    noPathNotice.value = false
+    noPathTimer = null
+  }, 5000)
 }
 
 function nextFrame(): Promise<void> {
@@ -47,6 +66,7 @@ async function calculate(): Promise<void> {
   const current = ++generation
 
   status.value = 'calculating'
+  clearNoPathNotice()
   await nextTick()
   await nextFrame()
 
@@ -60,6 +80,7 @@ async function calculate(): Promise<void> {
   if (!result) {
     path.value = null
     status.value = 'not-found'
+    showNoPathNotice()
     return
   }
 
@@ -72,8 +93,9 @@ watch([source, target], () => {
   generation++
   path.value = null
   status.value = 'idle'
+  clearNoPathNotice()
 })
 
 export function useShortestPath() {
-  return { status, path, canCalculate, ensureCsr, calculate }
+  return { status, path, noPathNotice, canCalculate, ensureCsr, calculate }
 }

@@ -49,3 +49,10 @@ export type ShortestPath = {
 }
 
 export type PathStatus = 'idle' | 'calculating' | 'found' | 'not-found'
+
+export type EdgeMoviesTooltip = {
+  sourceName: string
+  targetName: string
+  titles: string[]
+  extraCount: number
+}

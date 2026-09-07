@@ -6,6 +6,7 @@ import { edgeId, PREVIEW_NODE_LIMIT, useGraphPreview } from '~/composables/useGr
 import { useGraph } from '~/composables/useGraph'
 import { useActorSelection } from '~/composables/useActorSelection'
 import { useShortestPath } from '~/composables/useShortestPath'
+import { useEdgeMovies } from '~/composables/useEdgeMovies'
 
 const NODE_SIZE = 20
 const NODE_SPACING = 520
@@ -24,6 +25,7 @@ const ENDPOINT_NODE_SIZE = NODE_SIZE * 2.2
 const ENDPOINT_CLASSES = 'endpoint-source endpoint-target'
 const PATH_CLASSES = 'path-node path-edge'
 const PATH_NODE_SIZE = NODE_SIZE * 1.6
+const PATH_EDGE_WIDTH = 14
 
 const containerRef = ref<HTMLElement | null>(null)
 const ready = ref(false)
@@ -31,6 +33,7 @@ const { previewElements, previewVersion, expandFrom } = useGraphPreview()
 const { nodes: actorNodes, adjacency } = useGraph()
 const { source, target, selectedIds } = useActorSelection()
 const { path } = useShortestPath()
+const { showEdge, hide } = useEdgeMovies()
 
 let cy: cytoscape.Core | null = null
 let layout: cytoscape.Layouts | null = null
@@ -42,6 +45,7 @@ let ringRotation = 0
 let expandedSinceRender = false
 
 function scheduleExpansion() {
+  hide()
   if (expansionTimer !== null) clearTimeout(expansionTimer)
   expansionTimer = setTimeout(() => {
     expansionTimer = null
@@ -194,6 +198,8 @@ function enforceRenderedLimit() {
     .nodes()
     .filter((node) => node.degree(false) === 0 && !protectedIds.has(node.id()))
   if (orphans.nonempty()) cy.remove(orphans)
+
+  hide()
 }
 
 function freeSpotInViewport(): { x: number; y: number } {
@@ -278,6 +284,7 @@ function syncEndpoints() {
 function syncPathHighlight() {
   if (!cy) return
 
+  hide()
   cy.elements().removeClass(PATH_CLASSES)
 
   const actors = path.value?.actors
@@ -333,8 +340,21 @@ function bindLabelTriggers(instance: cytoscape.Core) {
   })
 }
 
+function bindEdgeTooltip(instance: cytoscape.Core) {
+  instance.on('mouseover', 'edge.path-edge', (event) => {
+    const edge = event.target as cytoscape.EdgeSingular
+    showEdge(edge.source().id(), edge.target().id(), event.renderedPosition)
+  })
+
+  instance.on('mouseout', 'edge.path-edge', () => {
+    hide()
+  })
+}
+
 function renderPreview() {
   if (!cy) return
+
+  hide()
 
   if (expansionTimer !== null) clearTimeout(expansionTimer)
   expansionTimer = null
@@ -469,7 +489,7 @@ onMounted(() => {
       {
         selector: 'edge.path-edge',
         style: {
-          width: 6,
+          width: PATH_EDGE_WIDTH,
           'line-color': '#a855f7',
           'curve-style': 'bezier',
           'z-index': 5
@@ -479,6 +499,7 @@ onMounted(() => {
   })
 
   bindLabelTriggers(cy)
+  bindEdgeTooltip(cy)
 
   resizeObserver = new ResizeObserver(() => {
     cy?.resize()
@@ -489,6 +510,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  hide()
   if (expansionTimer !== null) clearTimeout(expansionTimer)
   expansionTimer = null
   layout?.stop()
@@ -501,9 +523,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div
-    ref="containerRef"
-    class="w-full h-full transition-opacity duration-300"
-    :class="ready ? 'opacity-100' : 'opacity-0'"
-  />
+  <div class="relative w-full h-full">
+    <div
+      ref="containerRef"
+      class="w-full h-full transition-opacity duration-300"
+      :class="ready ? 'opacity-100' : 'opacity-0'"
+    />
+    <EdgeMoviesPopover />
+  </div>
 </template>
