@@ -58,6 +58,7 @@ O custo total de um caminho é a soma dos pesos das arestas percorridas, e o Dij
 
 - [Nuxt.js](https://nuxt.com/) (Vue.js)
 - [Tailwind CSS](https://tailwindcss.com/)
+- [Node.js](https://nodejs.org/en) (**v22 LTS**)
 
 ## Como rodar o projeto
 
