@@ -25,6 +25,3 @@ logs
 
 # Dataset bruto do IMDb (baixado manualmente, não versionado)
 data/imdb-raw/
-
-# Dataset gerado por scripts/build-graph-dataset.mjs
-public/data/
